@@ -1,0 +1,969 @@
+
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>สแกน QR Code & บาร์โค้ดอัจฉริยะ</title>
+    
+    <!-- Google Fonts: Noto Sans Thai & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans Thai"', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- html5-qrcode Library -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        /* ปรับแต่งกรอบวิดีโอของ html5-qrcode ให้แสดงผลเต็มพื้นที่อย่างสวยงาม */
+        #reader {
+            border: none !important;
+            border-radius: 1rem;
+            overflow: hidden;
+            background-color: #0f172a;
+        }
+        #reader video {
+            object-fit: cover !important;
+            border-radius: 1rem;
+            width: 100% !important;
+            height: 100% !important;
+        }
+        /* ซ่อน UI ส่วนเกินของไลบรารีเพื่อใช้ปุ่มควบคุมที่ออกแบบเอง */
+        #reader__dashboard_section_csr span,
+        #reader__dashboard_section_swaplink,
+        #reader__status_span,
+        #reader__header_message {
+            display: none !important;
+        }
+        /* เอฟเฟกต์เส้นเลเซอร์สแกน */
+        @keyframes scanLine {
+            0% { top: 10%; opacity: 0.2; }
+            50% { top: 88%; opacity: 1; }
+            100% { top: 10%; opacity: 0.2; }
+        }
+        .scanner-laser {
+            position: absolute;
+            left: 10%;
+            right: 10%;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #6366f1, #38bdf8, #6366f1, transparent);
+            box-shadow: 0 0 12px #38bdf8;
+            animation: scanLine 2.5s infinite ease-in-out;
+            pointer-events: none;
+            z-index: 20;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 min-h-screen transition-colors duration-200 selection:bg-brand-500 selection:text-white">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Header -->
+    <header class="sticky top-0 z-30 backdrop-blur-md bg-white/80 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800">
+        <div class="max-w-3xl mx-auto px-4 py-3.5 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-sky-500 flex items-center justify-center text-white shadow-md shadow-brand-500/20">
+                    <i data-lucide="scan-line" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg leading-tight text-slate-900 dark:text-white">QR & Barcode Scanner</h1>
+                    <p class="text-xs text-slate-500 dark:text-slate-400">สแกนกล้องสด & อัปโหลดรูปภาพ</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <!-- ปุ่มเปิด/ปิดเสียงบี๊บ -->
+                <button id="toggle-sound-btn" title="เปิด/ปิดเสียงแจ้งเตือนเมื่อสแกนติด" class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition">
+                    <i id="sound-icon" data-lucide="volume-2" class="w-5 h-5"></i>
+                </button>
+                <!-- ปุ่มสลับโหมดมืด/สว่าง -->
+                <button id="toggle-theme-btn" title="สลับโหมดสี" class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition">
+                    <i id="theme-icon" data-lucide="moon" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-3xl mx-auto px-4 py-6 space-y-6">
+
+        <!-- Mode Switcher Tabs -->
+        <div class="grid grid-cols-2 gap-2 p-1.5 bg-slate-200/70 dark:bg-slate-800/80 rounded-2xl">
+            <button id="tab-camera" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl font-semibold text-sm transition-all bg-white dark:bg-slate-900 text-brand-600 dark:text-indigo-400 shadow-sm">
+                <i data-lucide="camera" class="w-4 h-4"></i>
+                <span>กล้องสแกนสด (Live)</span>
+            </button>
+            <button id="tab-upload" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl font-semibold text-sm transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
+                <i data-lucide="image-plus" class="w-4 h-4"></i>
+                <span>เลือกรูปจากเครื่อง</span>
+            </button>
+        </div>
+
+        <!-- Section 1: Live Camera Scanner -->
+        <section id="panel-camera" class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-4">
+            <!-- Camera Controls Top Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex-1 min-w-[200px]">
+                    <label for="camera-select" class="sr-only">เลือกกล้อง</label>
+                    <div class="relative">
+                        <select id="camera-select" class="w-full appearance-none bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-sm rounded-xl pl-3.5 pr-10 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            <option value="">กำลังค้นหากล้อง...</option>
+                        </select>
+                        <i data-lucide="chevron-down" class="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <!-- ปุ่มเปิด/ปิดแฟลช (แสดงเมื่อกล้องรองรับ) -->
+                    <button id="torch-btn" class="hidden items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-sm font-medium bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-900/40 dark:text-amber-300 transition">
+                        <i data-lucide="flashlight" class="w-4 h-4"></i>
+                        <span>แฟลช</span>
+                    </button>
+
+                    <!-- ปุ่มเริ่ม/หยุดกล้อง -->
+                    <button id="start-stop-btn" class="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-sm shadow-brand-500/20 transition">
+                        <i id="start-stop-icon" data-lucide="video" class="w-4 h-4"></i>
+                        <span id="start-stop-text">เปิดกล้อง</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Zoom Slider (แสดงเมื่อกล้องรองรับ) -->
+            <div id="zoom-container" class="hidden items-center gap-3 px-3 py-2 bg-slate-100 dark:bg-slate-800/70 rounded-xl">
+                <i data-lucide="zoom-out" class="w-4 h-4 text-slate-500"></i>
+                <input id="zoom-slider" type="range" min="1" max="5" step="0.1" value="1" class="w-full accent-brand-600 cursor-pointer">
+                <i data-lucide="zoom-in" class="w-4 h-4 text-slate-500"></i>
+                <span id="zoom-value" class="text-xs font-mono font-semibold text-slate-600 dark:text-slate-300 w-10 text-right">1.0x</span>
+            </div>
+
+            <!-- Camera Viewport Wrapper -->
+            <div class="relative w-full aspect-[4/3] sm:aspect-[16/10] max-h-[420px] bg-slate-900 rounded-2xl overflow-hidden flex items-center justify-center border border-slate-800">
+                <!-- Element สำหรับ html5-qrcode -->
+                <div id="reader" class="w-full h-full"></div>
+
+                <!-- Laser Animation overlay ขณะสแกน -->
+                <div id="scanner-overlay" class="hidden pointer-events-none absolute inset-0">
+                    <div class="scanner-laser"></div>
+                    <div class="absolute inset-0 border-[24px] sm:border-[40px] border-slate-950/40"></div>
+                    <div class="absolute bottom-3 inset-x-0 text-center">
+                        <span class="inline-block px-3 py-1 rounded-full bg-slate-950/70 text-white text-xs backdrop-blur-sm">
+                            เล็งกล้องไปที่ QR Code หรือ บาร์โค้ด
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Placeholder ตอนปิดกล้อง -->
+                <div id="camera-placeholder" class="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-900 text-slate-300">
+                    <div class="w-16 h-16 rounded-2xl bg-slate-800 flex items-center justify-center mb-3 text-slate-400">
+                        <i data-lucide="camera-off" class="w-8 h-8"></i>
+                    </div>
+                    <p class="font-medium text-base text-white mb-1">กล้องปิดอยู่</p>
+                    <p class="text-xs text-slate-400 max-w-xs mb-4">กดปุ่ม "เปิดกล้อง" เพื่อเริ่มสแกน QR Code หรือบาร์โค้ดแบบเรียลไทม์</p>
+                    <button id="placeholder-start-btn" class="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition flex items-center gap-2">
+                        <i data-lucide="play" class="w-4 h-4"></i>
+                        <span>เริ่มเปิดกล้องสแกน</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Camera Error Alert -->
+            <div id="camera-error" class="hidden p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 text-sm flex items-start gap-3">
+                <i data-lucide="alert-circle" class="w-5 h-5 shrink-0 mt-0.5"></i>
+                <div id="camera-error-msg">ไม่สามารถเข้าถึงกล้องได้ กรุณาตรวจสอบสิทธิ์การใช้งานกล้องในเบราว์เซอร์</div>
+            </div>
+        </section>
+
+        <!-- Section 2: Upload Image Scanner -->
+        <section id="panel-upload" class="hidden bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-4">
+            <div id="drop-zone" class="relative border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-brand-500 dark:hover:border-brand-500 rounded-2xl p-8 text-center transition-colors cursor-pointer bg-slate-50/50 dark:bg-slate-800/30">
+                <input type="file" id="image-file-input" accept="image/*" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                
+                <div id="upload-prompt" class="flex flex-col items-center justify-center space-y-3">
+                    <div class="w-14 h-14 rounded-2xl bg-brand-50 dark:bg-indigo-950/60 text-brand-600 dark:text-indigo-400 flex items-center justify-center">
+                        <i data-lucide="upload-cloud" class="w-7 h-7"></i>
+                    </div>
+                    <div>
+                        <p class="font-semibold text-slate-800 dark:text-slate-100">คลิกเพื่อเลือกรูปภาพ หรือลากไฟล์มาวางที่นี่</p>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">รองรับไฟล์ PNG, JPG, WEBP ที่มี QR Code หรือบาร์โค้ด</p>
+                    </div>
+                    <span class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-sm">
+                        <i data-lucide="folder-open" class="w-4 h-4"></i> เลือกไฟล์รูปภาพ
+                    </span>
+                </div>
+
+                <!-- Image Preview Container -->
+                <div id="image-preview-wrapper" class="hidden flex-col items-center space-y-3">
+                    <img id="image-preview" src="" alt="ตัวอย่างรูปภาพที่อัปโหลด" class="max-h-60 rounded-xl object-contain shadow-sm border border-slate-200 dark:border-slate-700">
+                    <p class="text-xs text-slate-500 dark:text-slate-400">คลิกหรือลากรูปใหม่มาวางเพื่อสแกนอีกครั้ง</p>
+                </div>
+            </div>
+            <!-- Hidden container required by html5-qrcode file scanner -->
+            <div id="file-reader-hidden" class="hidden"></div>
+        </section>
+
+        <!-- Section 3: Smart Result Box -->
+        <section id="result-section" class="hidden bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 shadow-md border-2 border-brand-500/30 dark:border-indigo-500/30 space-y-4 transition-all">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <h2 class="font-bold text-base text-slate-900 dark:text-white">ผลการสแกนล่าสุด</h2>
+                    <span id="result-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-brand-50 text-brand-700 dark:bg-indigo-950 dark:text-indigo-300">
+                        ข้อความ
+                    </span>
+                </div>
+                <button id="clear-result-btn" class="text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center gap-1">
+                    <i data-lucide="x" class="w-4 h-4"></i> ปิดผลลัพธ์
+                </button>
+            </div>
+
+            <!-- Raw Scanned Text Display -->
+            <div class="relative group">
+                <div id="scanned-output" class="w-full p-4 rounded-2xl bg-slate-100 dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 font-mono text-sm break-all whitespace-pre-wrap max-h-48 overflow-y-auto border border-slate-200 dark:border-slate-700 select-all"></div>
+            </div>
+
+            <!-- Dynamic Smart Action Buttons -->
+            <div id="smart-actions" class="flex flex-wrap gap-2.5 pt-1">
+                <!-- ปุ่มจะถูกสร้างอัตโนมัติตามประเภทของข้อมูลที่สแกนได้ -->
+            </div>
+
+            <!-- Detected Multiple URLs List (ถ้ามีหลายลิงก์ในข้อความเดียว) -->
+            <div id="multi-links-box" class="hidden pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">ลิงก์ทั้งหมดที่พบในข้อความ:</p>
+                <div id="multi-links-list" class="space-y-2"></div>
+            </div>
+        </section>
+
+        <!-- Section 4: Scan History -->
+        <section class="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="history" class="w-5 h-5 text-slate-500"></i>
+                    <h2 class="font-bold text-base text-slate-900 dark:text-white">ประวัติการสแกน</h2>
+                    <span id="history-count" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-medium">0</span>
+                </div>
+                <button id="clear-history-btn" class="text-xs font-medium text-rose-600 hover:text-rose-700 dark:text-rose-400 hover:underline flex items-center gap-1">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> ล้างประวัติทั้งหมด
+                </button>
+            </div>
+
+            <div id="history-list" class="space-y-2.5">
+                <!-- รายการประวัติจะแสดงที่นี่ -->
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Application Script -->
+    <script>
+        // ==========================================
+        // 1. State & Configuration
+        // ==========================================
+        let html5QrCode = null;
+        let isScanning = false;
+        let currentCameraId = null;
+        let torchOn = false;
+        let soundEnabled = true;
+        let scanHistory = JSON.parse(localStorage.getItem('qr_scan_history_v1') || '[]');
+        let lastScannedText = '';
+        let lastScannedTime = 0;
+
+        // Regex สำหรับตรวจจับ URL (รองรับ http://, https:// และ www.)
+        const URL_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
+
+        // ==========================================
+        // 2. DOM Elements
+        // ==========================================
+        const tabCamera = document.getElementById('tab-camera');
+        const tabUpload = document.getElementById('tab-upload');
+        const panelCamera = document.getElementById('panel-camera');
+        const panelUpload = document.getElementById('panel-upload');
+
+        const cameraSelect = document.getElementById('camera-select');
+        const startStopBtn = document.getElementById('start-stop-btn');
+        const startStopIcon = document.getElementById('start-stop-icon');
+        const startStopText = document.getElementById('start-stop-text');
+        const placeholderStartBtn = document.getElementById('placeholder-start-btn');
+        const cameraPlaceholder = document.getElementById('camera-placeholder');
+        const scannerOverlay = document.getElementById('scanner-overlay');
+        const cameraError = document.getElementById('camera-error');
+        const cameraErrorMsg = document.getElementById('camera-error-msg');
+
+        const torchBtn = document.getElementById('torch-btn');
+        const zoomContainer = document.getElementById('zoom-container');
+        const zoomSlider = document.getElementById('zoom-slider');
+        const zoomValue = document.getElementById('zoom-value');
+
+        const dropZone = document.getElementById('drop-zone');
+        const imageFileInput = document.getElementById('image-file-input');
+        const uploadPrompt = document.getElementById('upload-prompt');
+        const imagePreviewWrapper = document.getElementById('image-preview-wrapper');
+        const imagePreview = document.getElementById('image-preview');
+
+        const resultSection = document.getElementById('result-section');
+        const resultBadge = document.getElementById('result-badge');
+        const scannedOutput = document.getElementById('scanned-output');
+        const smartActions = document.getElementById('smart-actions');
+        const multiLinksBox = document.getElementById('multi-links-box');
+        const multiLinksList = document.getElementById('multi-links-list');
+        const clearResultBtn = document.getElementById('clear-result-btn');
+
+        const historyList = document.getElementById('history-list');
+        const historyCount = document.getElementById('history-count');
+        const clearHistoryBtn = document.getElementById('clear-history-btn');
+
+        const toggleSoundBtn = document.getElementById('toggle-sound-btn');
+        const soundIcon = document.getElementById('sound-icon');
+        const toggleThemeBtn = document.getElementById('toggle-theme-btn');
+        const themeIcon = document.getElementById('theme-icon');
+
+        // ==========================================
+        // 3. Utility Functions (Toast, Audio, Clipboard, URL)
+        // ==========================================
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgClass = type === 'error'
+                ? 'bg-rose-600 text-white'
+                : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900';
+
+            toast.className = `${bgClass} px-4 py-3 rounded-2xl shadow-lg text-sm font-medium flex items-center gap-2.5 transform translate-y-2 opacity-0 transition-all duration-300 pointer-events-auto`;
+            toast.innerHTML = `
+                <i data-lucide="${type === 'error' ? 'alert-circle' : 'check-circle-2'}" class="w-4 h-4 shrink-0"></i>
+                <span>${message}</span>
+            `;
+            container.appendChild(toast);
+            lucide.createIcons({ root: toast });
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        // สร้างเสียง Beep ด้วย Web Audio API (ไม่ต้องพึ่งไฟล์เสียงภายนอก)
+        function playBeep() {
+            if (!soundEnabled) return;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, ctx.currentTime); // โน้ต A5
+                gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.15);
+            } catch (e) {
+                // ข้ามหากเบราว์เซอร์บล็อกเสียงอัตโนมัติ
+            }
+        }
+
+        // คัดลอกข้อความลง Clipboard (รองรับทั้ง iFrame และเบราว์เซอร์ทั่วไป)
+        function copyToClipboard(text, label = 'คัดลอกสำเร็จ!') {
+            if (!text) return;
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            textArea.style.position = 'fixed';
+            textArea.style.left = '-9999px';
+            document.body.appendChild(textArea);
+            textArea.focus();
+            textArea.select();
+            try {
+                document.execCommand('copy');
+                showToast(label);
+            } catch (err) {
+                if (navigator.clipboard) {
+                    navigator.clipboard.writeText(text).then(() => showToast(label));
+                } else {
+                    showToast('ไม่สามารถคัดลอกข้อความได้', 'error');
+                }
+            }
+            document.body.removeChild(textArea);
+        }
+
+        // เติม https:// หากลิงก์ขึ้นต้นด้วย www.
+        function normalizeUrl(url) {
+            if (!/^https?:\/\//i.test(url)) {
+                return 'https://' + url;
+            }
+            return url;
+        }
+
+        // เปิดลิงก์ในแท็บใหม่อย่างปลอดภัย
+        function openExternalUrl(url) {
+            const validUrl = normalizeUrl(url);
+            window.open(validUrl, '_blank', 'noopener,noreferrer');
+        }
+
+        // ==========================================
+        // 4. Smart Result Parser & UI Generator
+        // ==========================================
+        function parseScannedContent(rawText) {
+            const trimmed = rawText.trim();
+            const matches = trimmed.match(URL_REGEX) || [];
+            // ลบเครื่องหมายวรรคตอนท้ายลิงก์ที่อาจติดมา เช่น จุดหรือลูกน้ำ
+            const urls = matches.map(u => u.replace(/[.,;!?)]+$/, ''));
+
+            if (urls.length === 0) {
+                return { type: 'TEXT_ONLY', raw: rawText, urls: [], cleanText: trimmed };
+            }
+
+            // ตรวจสอบว่าเป็นลิงก์เดี่ยวล้วนๆ หรือไม่
+            if (urls.length === 1 && trimmed === urls[0]) {
+                return { type: 'PURE_URL', raw: rawText, urls: urls, cleanText: '' };
+            }
+
+            // กรณีข้อความผสมลิงก์: ตัด URL ออกจากข้อความแล้วจัดระเบียบช่องว่าง
+            let textWithoutUrls = rawText;
+            urls.forEach(u => {
+                textWithoutUrls = textWithoutUrls.replace(u, ' ');
+            });
+            textWithoutUrls = textWithoutUrls.replace(/\s+/g, ' ').trim();
+
+            if (!textWithoutUrls && urls.length === 1) {
+                return { type: 'PURE_URL', raw: rawText, urls: urls, cleanText: '' };
+            }
+
+            return {
+                type: 'MIXED',
+                raw: rawText,
+                urls: urls,
+                cleanText: textWithoutUrls
+            };
+        }
+
+        function handleScanSuccess(decodedText, saveToHistory = true) {
+            const now = Date.now();
+            // ป้องกันการสแกนซ้ำติดๆ กันใน 1.5 วินาที
+            if (decodedText === lastScannedText && (now - lastScannedTime) < 1500) {
+                return;
+            }
+            lastScannedText = decodedText;
+            lastScannedTime = now;
+
+            playBeep();
+            const parsed = parseScannedContent(decodedText);
+
+            // แสดงกล่องผลลัพธ์
+            resultSection.classList.remove('hidden');
+            scannedOutput.textContent = decodedText;
+            smartActions.innerHTML = '';
+            multiLinksBox.classList.add('hidden');
+            multiLinksList.innerHTML = '';
+
+            if (parsed.type === 'PURE_URL') {
+                // กรณี A: เป็นลิงก์ URL ล้วน
+                resultBadge.textContent = 'ลิงก์ URL';
+                resultBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300';
+
+                const primaryUrl = parsed.urls[0];
+                smartActions.appendChild(createActionButton({
+                    label: 'ไปที่ลิงก์ (Open Link)',
+                    icon: 'external-link',
+                    variant: 'primary',
+                    onClick: () => openExternalUrl(primaryUrl)
+                }));
+                smartActions.appendChild(createActionButton({
+                    label: 'คัดลอกลิงก์',
+                    icon: 'link',
+                    variant: 'secondary',
+                    onClick: () => copyToClipboard(primaryUrl, 'คัดลอกลิงก์สำเร็จ!')
+                }));
+
+            } else if (parsed.type === 'MIXED') {
+                // กรณี B: ข้อความผสมลิงก์
+                resultBadge.textContent = 'ข้อความ + ลิงก์ URL';
+                resultBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300';
+
+                const firstUrl = parsed.urls[0];
+
+                // 1. ปุ่มไปที่ลิงก์ URL
+                smartActions.appendChild(createActionButton({
+                    label: parsed.urls.length > 1 ? 'ไปที่ลิงก์แรก (URL)' : 'ไปที่ลิงก์ URL',
+                    icon: 'external-link',
+                    variant: 'primary',
+                    onClick: () => openExternalUrl(firstUrl)
+                }));
+
+                // 2. ปุ่มคัดลอกลิงก์
+                smartActions.appendChild(createActionButton({
+                    label: parsed.urls.length > 1 ? 'คัดลอกลิงก์ทั้งหมด' : 'คัดลอกลิงก์',
+                    icon: 'link',
+                    variant: 'secondary',
+                    onClick: () => copyToClipboard(parsed.urls.join('\n'), 'คัดลอกลิงก์สำเร็จ!')
+                }));
+
+                // 3. ปุ่มคัดลอกเฉพาะข้อความ (ไม่เอาลิงก์)
+                if (parsed.cleanText) {
+                    smartActions.appendChild(createActionButton({
+                        label: 'คัดลอกข้อความ',
+                        icon: 'file-text',
+                        variant: 'secondary',
+                        onClick: () => copyToClipboard(parsed.cleanText, 'คัดลอกเฉพาะข้อความสำเร็จ!')
+                    }));
+                }
+
+                // 4. ปุ่มคัดลอกทั้งหมด (ข้อความ + ลิงก์)
+                smartActions.appendChild(createActionButton({
+                    label: 'คัดลอกทั้งหมด',
+                    icon: 'copy',
+                    variant: 'outline',
+                    onClick: () => copyToClipboard(parsed.raw, 'คัดลอกข้อมูลทั้งหมดสำเร็จ!')
+                }));
+
+                // หากพบมากกว่า 1 ลิงก์ ให้แสดงรายการลิงก์ย่อยด้านล่างเพื่อให้กดแยกได้
+                if (parsed.urls.length > 1) {
+                    multiLinksBox.classList.remove('hidden');
+                    parsed.urls.forEach((url, idx) => {
+                        const row = document.createElement('div');
+                        row.className = 'flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 text-xs';
+                        row.innerHTML = `
+                            <span class="truncate font-mono text-brand-600 dark:text-indigo-400">${idx + 1}. ${url}</span>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button class="copy-sub-url px-2.5 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 font-medium">คัดลอก</button>
+                                <button class="open-sub-url px-2.5 py-1.5 rounded-lg bg-brand-600 text-white hover:bg-brand-700 font-medium">เปิดลิงก์</button>
+                            </div>
+                        `;
+                        row.querySelector('.copy-sub-url').onclick = () => copyToClipboard(url, 'คัดลอกลิงก์สำเร็จ!');
+                        row.querySelector('.open-sub-url').onclick = () => openExternalUrl(url);
+                        multiLinksList.appendChild(row);
+                    });
+                }
+
+            } else {
+                // กรณี C: ข้อความธรรมดาล้วน
+                resultBadge.textContent = 'ข้อความทั่วไป';
+                resultBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300';
+
+                smartActions.appendChild(createActionButton({
+                    label: 'คัดลอกข้อความ',
+                    icon: 'copy',
+                    variant: 'primary',
+                    onClick: () => copyToClipboard(parsed.raw, 'คัดลอกข้อความสำเร็จ!')
+                }));
+            }
+
+            lucide.createIcons({ root: smartActions });
+            resultSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+            if (saveToHistory) {
+                addHistoryItem(decodedText, parsed.type);
+            }
+        }
+
+        function createActionButton({ label, icon, variant, onClick }) {
+            const btn = document.createElement('button');
+            let styleClass = '';
+            if (variant === 'primary') {
+                styleClass = 'bg-brand-600 hover:bg-brand-700 text-white shadow-sm shadow-brand-500/20';
+            } else if (variant === 'secondary') {
+                styleClass = 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700';
+            } else {
+                styleClass = 'bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700';
+            }
+
+            btn.className = `flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 ${styleClass}`;
+            btn.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4"></i><span>${label}</span>`;
+            btn.addEventListener('click', onClick);
+            return btn;
+        }
+
+        // ==========================================
+        // 5. Live Camera Management
+        // ==========================================
+        async function initCameraList() {
+            try {
+                const devices = await Html5Qrcode.getCameras();
+                cameraSelect.innerHTML = '';
+                if (devices && devices.length > 0) {
+                    devices.forEach((device, index) => {
+                        const option = document.createElement('option');
+                        option.value = device.id;
+                        option.text = device.label || `กล้องตัวที่ ${index + 1}`;
+                        cameraSelect.appendChild(option);
+                    });
+
+                    // พยายามเลือกกล้องหลัง (Back / Environment) เป็นค่าเริ่มต้น
+                    const backCam = devices.find(d => /back|rear|environment/i.test(d.label));
+                    currentCameraId = backCam ? backCam.id : devices[0].id;
+                    cameraSelect.value = currentCameraId;
+                } else {
+                    cameraSelect.innerHTML = '<option value="">ไม่พบกล้องในอุปกรณ์</option>';
+                }
+            } catch (err) {
+                cameraSelect.innerHTML = '<option value="">กดเปิดกล้องเพื่ออนุญาตสิทธิ์</option>';
+            }
+        }
+
+        async function startCamera() {
+            if (isScanning) return;
+            cameraError.classList.add('hidden');
+
+            try {
+                if (!html5QrCode) {
+                    html5QrCode = new Html5Qrcode('reader');
+                }
+
+                const config = {
+                    fps: 15,
+                    qrbox: (viewfinderWidth, viewfinderHeight) => {
+                        const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+                        const boxSize = Math.floor(minEdge * 0.72);
+                        return { width: Math.max(boxSize, 180), height: Math.max(boxSize, 180) };
+                    },
+                    aspectRatio: 1.333334
+                };
+
+                // หากยังไม่ได้รายการ ID กล้อง ให้ใช้ facingMode: "environment"
+                const cameraTarget = currentCameraId ? { deviceId: { exact: currentCameraId } } : { facingMode: 'environment' };
+
+                await html5QrCode.start(
+                    cameraTarget,
+                    config,
+                    (decodedText) => {
+                        handleScanSuccess(decodedText, true);
+                    },
+                    () => {
+                        // Ignore frame scan misses
+                    }
+                );
+
+                isScanning = true;
+                updateCameraUIState(true);
+
+                // อัปเดตรายชื่อกล้องหลังจากได้รับสิทธิ์แล้ว
+                if (cameraSelect.options.length <= 1 && !cameraSelect.value) {
+                    await initCameraList();
+                }
+
+                // ตรวจสอบความสามารถของกล้อง (ซูม และ แฟลช)
+                checkCameraCapabilities();
+
+            } catch (err) {
+                isScanning = false;
+                updateCameraUIState(false);
+                cameraError.classList.remove('hidden');
+                cameraErrorMsg.textContent = `ไม่สามารถเปิดกล้องได้: ${err.message || 'กรุณาอนุญาตการเข้าถึงกล้องในเบราว์เซอร์'}`;
+            }
+        }
+
+        async function stopCamera() {
+            if (!isScanning || !html5QrCode) return;
+            try {
+                await html5QrCode.stop();
+            } catch (err) {
+                console.warn('Error stopping camera:', err);
+            }
+            isScanning = false;
+            torchOn = false;
+            updateCameraUIState(false);
+        }
+
+        function updateCameraUIState(active) {
+            if (active) {
+                cameraPlaceholder.classList.add('hidden');
+                scannerOverlay.classList.remove('hidden');
+                startStopBtn.classList.remove('bg-brand-600', 'hover:bg-brand-700');
+                startStopBtn.classList.add('bg-rose-600', 'hover:bg-rose-700');
+                startStopIcon.setAttribute('data-lucide', 'video-off');
+                startStopText.textContent = 'ปิดกล้อง';
+            } else {
+                cameraPlaceholder.classList.remove('hidden');
+                scannerOverlay.classList.add('hidden');
+                torchBtn.classList.add('hidden');
+                torchBtn.classList.remove('flex');
+                zoomContainer.classList.add('hidden');
+                zoomContainer.classList.remove('flex');
+                startStopBtn.classList.remove('bg-rose-600', 'hover:bg-rose-700');
+                startStopBtn.classList.add('bg-brand-600', 'hover:bg-brand-700');
+                startStopIcon.setAttribute('data-lucide', 'video');
+                startStopText.textContent = 'เปิดกล้อง';
+            }
+            lucide.createIcons({ root: startStopBtn });
+        }
+
+        function checkCameraCapabilities() {
+            try {
+                const track = html5QrCode.getRunningTrackCameraCapabilities();
+                if (!track) return;
+
+                // ตรวจสอบแฟลช (Torch)
+                if (track.torchFeature && track.torchFeature().isSupported()) {
+                    torchBtn.classList.remove('hidden');
+                    torchBtn.classList.add('flex');
+                }
+
+                // ตรวจสอบการซูม (Zoom)
+                if (track.zoomFeature && track.zoomFeature().isSupported()) {
+                    const zoomFeature = track.zoomFeature();
+                    zoomSlider.min = zoomFeature.min();
+                    zoomSlider.max = zoomFeature.max();
+                    zoomSlider.step = zoomFeature.step() || 0.1;
+                    zoomSlider.value = zoomFeature.value();
+                    zoomValue.textContent = `${Number(zoomSlider.value).toFixed(1)}x`;
+                    zoomContainer.classList.remove('hidden');
+                    zoomContainer.classList.add('flex');
+                }
+            } catch (e) {
+                // เบราว์เซอร์บางตัวไม่รองรับ getRunningTrackCameraCapabilities
+            }
+        }
+
+        // ==========================================
+        // 6. Image File Upload Scanner
+        // ==========================================
+        async function scanImageFile(file) {
+            if (!file) return;
+
+            // แสดงตัวอย่างรูปภาพ
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                imagePreview.src = e.target.result;
+                uploadPrompt.classList.add('hidden');
+                imagePreviewWrapper.classList.remove('hidden');
+                imagePreviewWrapper.classList.add('flex');
+            };
+            reader.readAsDataURL(file);
+
+            try {
+                // สร้าง instance สำหรับสแกนไฟล์แยกต่างหาก
+                const fileScanner = new Html5Qrcode('file-reader-hidden');
+                const decodedText = await fileScanner.scanFile(file, true);
+                handleScanSuccess(decodedText, true);
+                showToast('สแกนรูปภาพสำเร็จ!');
+                fileScanner.clear();
+            } catch (err) {
+                showToast('ไม่พบ QR Code หรือบาร์โค้ดในรูปภาพนี้', 'error');
+            }
+        }
+
+        // ==========================================
+        // 7. Scan History Management
+        // ==========================================
+        function addHistoryItem(text, type) {
+            // ลบรายการซ้ำเก่าออกก่อนแล้วเพิ่มไว้บนสุด
+            scanHistory = scanHistory.filter(item => item.text !== text);
+            scanHistory.unshift({
+                id: Date.now(),
+                text,
+                type,
+                timestamp: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
+            });
+            if (scanHistory.length > 25) scanHistory.pop();
+            localStorage.setItem('qr_scan_history_v1', JSON.stringify(scanHistory));
+            renderHistory();
+        }
+
+        function renderHistory() {
+            historyCount.textContent = scanHistory.length;
+            if (scanHistory.length === 0) {
+                historyList.innerHTML = `
+                    <div class="text-center py-8 text-slate-400 dark:text-slate-500 text-sm">
+                        ยังไม่มีประวัติการสแกนในเครื่องนี้
+                    </div>
+                `;
+                return;
+            }
+
+            historyList.innerHTML = '';
+            scanHistory.forEach(item => {
+                const parsed = parseScannedContent(item.text);
+                const hasUrl = parsed.urls.length > 0;
+                const badgeText = parsed.type === 'PURE_URL' ? 'ลิงก์' : parsed.type === 'MIXED' ? 'ผสมลิงก์' : 'ข้อความ';
+
+                const el = document.createElement('div');
+                el.className = 'flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800 hover:border-brand-300 dark:hover:border-slate-700 transition';
+                el.innerHTML = `
+                    <div class="min-w-0 flex-1 cursor-pointer select-history-item">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300">${badgeText}</span>
+                            <span class="text-[11px] text-slate-400">${item.timestamp} น.</span>
+                        </div>
+                        <p class="text-sm font-mono text-slate-800 dark:text-slate-200 truncate">${item.text}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        ${hasUrl ? `
+                            <button class="hist-open p-2 rounded-xl bg-brand-50 hover:bg-brand-100 dark:bg-indigo-950/70 text-brand-600 dark:text-indigo-400 transition" title="ไปที่ลิงก์">
+                                <i data-lucide="external-link" class="w-4 h-4"></i>
+                            </button>
+                        ` : ''}
+                        <button class="hist-copy p-2 rounded-xl bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 transition" title="คัดลอก">
+                            <i data-lucide="copy" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                `;
+
+                el.querySelector('.select-history-item').onclick = () => handleScanSuccess(item.text, false);
+                el.querySelector('.hist-copy').onclick = () => copyToClipboard(item.text, 'คัดลอกสำเร็จ!');
+                if (hasUrl) {
+                    el.querySelector('.hist-open').onclick = () => openExternalUrl(parsed.urls[0]);
+                }
+
+                historyList.appendChild(el);
+            });
+            lucide.createIcons({ root: historyList });
+        }
+
+        // ==========================================
+        // 8. Event Listeners & Initialization
+        // ==========================================
+        // สลับแท็บ กล้องสด / อัปโหลดรูป
+        tabCamera.addEventListener('click', () => {
+            tabCamera.className = 'flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl font-semibold text-sm transition-all bg-white dark:bg-slate-900 text-brand-600 dark:text-indigo-400 shadow-sm';
+            tabUpload.className = 'flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl font-semibold text-sm transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white';
+            panelCamera.classList.remove('hidden');
+            panelUpload.classList.add('hidden');
+        });
+
+        tabUpload.addEventListener('click', async () => {
+            if (isScanning) await stopCamera();
+            tabUpload.className = 'flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl font-semibold text-sm transition-all bg-white dark:bg-slate-900 text-brand-600 dark:text-indigo-400 shadow-sm';
+            tabCamera.className = 'flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl font-semibold text-sm transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white';
+            panelUpload.classList.remove('hidden');
+            panelCamera.classList.add('hidden');
+        });
+
+        // ปุ่มควบคุมกล้อง
+        startStopBtn.addEventListener('click', () => isScanning ? stopCamera() : startCamera());
+        placeholderStartBtn.addEventListener('click', startCamera);
+
+        cameraSelect.addEventListener('change', async (e) => {
+            currentCameraId = e.target.value;
+            if (isScanning) {
+                await stopCamera();
+                await startCamera();
+            }
+        });
+
+        // ควบคุมแฟลช
+        torchBtn.addEventListener('click', async () => {
+            if (!isScanning || !html5QrCode) return;
+            try {
+                const track = html5QrCode.getRunningTrackCameraCapabilities();
+                torchOn = !torchOn;
+                await track.torchFeature().apply(torchOn);
+                torchBtn.classList.toggle('ring-2', torchOn);
+                torchBtn.classList.toggle('ring-amber-500', torchOn);
+            } catch (e) {
+                showToast('ไม่สามารถเปิดแฟลชได้', 'error');
+            }
+        });
+
+        // ควบคุมการซูม
+        zoomSlider.addEventListener('input', async (e) => {
+            if (!isScanning || !html5QrCode) return;
+            const val = parseFloat(e.target.value);
+            zoomValue.textContent = `${val.toFixed(1)}x`;
+            try {
+                const track = html5QrCode.getRunningTrackCameraCapabilities();
+                await track.zoomFeature().apply(val);
+            } catch (err) {
+                // Ignore zoom apply errors
+            }
+        });
+
+        // อัปโหลดรูปภาพ (เลือกไฟล์ และ Drag & Drop)
+        imageFileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) {
+                scanImageFile(e.target.files[0]);
+            }
+        });
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('border-brand-500', 'bg-brand-50/40', 'dark:bg-indigo-950/30');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('border-brand-500', 'bg-brand-50/40', 'dark:bg-indigo-950/30');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-brand-500', 'bg-brand-50/40', 'dark:bg-indigo-950/30');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                scanImageFile(e.dataTransfer.files[0]);
+            }
+        });
+
+        // ปิดกล่องผลลัพธ์ & ล้างประวัติ
+        clearResultBtn.addEventListener('click', () => {
+            resultSection.classList.add('hidden');
+            lastScannedText = '';
+        });
+
+        clearHistoryBtn.addEventListener('click', () => {
+            scanHistory = [];
+            localStorage.removeItem('qr_scan_history_v1');
+            renderHistory();
+            showToast('ล้างประวัติการสแกนเรียบร้อย');
+        });
+
+        // เปิด/ปิดเสียงแจ้งเตือน
+        toggleSoundBtn.addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            soundIcon.setAttribute('data-lucide', soundEnabled ? 'volume-2' : 'volume-x');
+            lucide.createIcons({ root: toggleSoundBtn });
+            showToast(soundEnabled ? 'เปิดเสียงแจ้งเตือนแล้ว' : 'ปิดเสียงแจ้งเตือนแล้ว');
+        });
+
+        // สลับโหมดมืด/สว่าง
+        function setDarkMode(isDark) {
+            document.documentElement.classList.toggle('dark', isDark);
+            themeIcon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+            lucide.createIcons({ root: toggleThemeBtn });
+            localStorage.setItem('qr_theme_dark', isDark ? '1' : '0');
+        }
+
+        toggleThemeBtn.addEventListener('click', () => {
+            const isDark = !document.documentElement.classList.contains('dark');
+            setDarkMode(isDark);
+        });
+
+        // เริ่มต้นทำงานเมื่อโหลดหน้าเว็บเสร็จ
+        window.addEventListener('DOMContentLoaded', () => {
+            const savedTheme = localStorage.getItem('qr_theme_dark');
+            const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            setDarkMode(savedTheme !== null ? savedTheme === '1' : prefersDark);
+
+            lucide.createIcons();
+            initCameraList();
+            renderHistory();
+        });
+    </script>
+</body>
+</html>
